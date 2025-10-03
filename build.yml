@@ -1,0 +1,57 @@
+name: Build OrangeFox (recovery-only) for x663b
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git openjdk-11-jdk bc bison ccache flex libncurses5 build-essential python3 unzip curl
+
+      - name: Clone OrangeFox minimal source
+        run: |
+          git clone --depth=1 https://gitlab.com/OrangeFox/Recovery/bootable/recovery.git orangefox
+
+      - name: Download boot.img (optional, set BOOT_URL secret)
+        env:
+          BOOT_URL: ${{ secrets.BOOT_URL }}
+        run: |
+          if [ ! -z "$BOOT_URL" ]; then
+            echo "Downloading boot.img..."
+            curl -L "$BOOT_URL" -o boot.img
+          fi
+
+      - name: Extract kernel (if boot.img present)
+        run: |
+          if [ -f boot.img ]; then
+            mkdir -p kernel_extract
+            cd kernel_extract
+            abootimg -x ../boot.img || echo "Skip abootimg"
+            cd ..
+          fi
+
+      - name: Prepare device tree
+        run: |
+          mkdir -p orangefox/device/infinix/x663b
+          cp -r device/infinix/x663b/* orangefox/device/infinix/x663b/
+
+      - name: Build recovery
+        run: |
+          cd orangefox
+          echo "Starting OrangeFox build (simplified)..."
+          export LC_ALL=C
+          make -j4 recoveryimage || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: orangefox-recovery-x663b
+          path: |
+            orangefox/out/target/product/x663b/recovery*.img
